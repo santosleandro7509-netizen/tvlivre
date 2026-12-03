@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BrasilTV+ | TV Aberta Digital Interativa</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- HLS.js para reprodução real de streams .m3u8 -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.7/dist/hls.min.js"></script>
+    
+    <!-- Google Fonts: Inter & JetBrains Mono (para relógio/OSD) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+
+    <!-- Font Awesome para ícones nítidos -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        tv: {
+                            bg: '#090b10',
+                            surface: '#11151f',
+                            card: '#181e2c',
+                            hover: '#222a3d',
+                            accent: '#00d26a',
+                            accentHover: '#00b85c',
+                            blue: '#3b82f6',
+                            live: '#ef4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Estilização personalizada de barra de rolagem discreta estilo Smart TV */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #090b10;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #273045;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b4866;
+        }
+
+        /* Efeito de scanline sutil para modo simulador de sinal digital */
+        .tv-scanlines {
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.25) 50%
+            ), linear-gradient(
+                90deg,
+                rgba(255, 0, 0, 0.03),
+                rgba(0, 255, 0, 0.01),
+                rgba(0, 0, 255, 0.03)
+            );
+            background-size: 100% 3px, 6px 100%;
+        }
+
+        /* Animação do equalizador de áudio ao vivo */
+        @keyframes eqBar {
+            0%, 100% { height: 25%; }
+            50% { height: 100%; }
+        }
+        .eq-bar-1 { animation: eqBar 0.7s infinite ease-in-out; }
+        .eq-bar-2 { animation: eqBar 0.5s infinite ease-in-out 0.2s; }
+        .eq-bar-3 { animation: eqBar 0.8s infinite ease-in-out 0.1s; }
+
+        /* Gradiente animado para fallback de transmissão */
+        @keyframes gradientShift {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+        .animated-broadcast-bg {
+            background-size: 200% 200%;
+            animation: gradientShift 12s ease infinite;
+        }
+
+        /* Ocultar controles nativos do vídeo caso apareçam */
+        video::-webkit-media-controls {
+            display: none !important;
+        }
+    </style>
+</head>
+<body class="bg-tv-bg text-slate-100 font-sans antialiased selection:bg-tv-accent selection:text-slate-950 overflow-x-hidden">
+
+    <!-- Container Principal da Smart TV -->
+    <div class="min-h-screen flex flex-col">
+        
+        <!-- CABEÇALHO / BARRA SUPERIOR -->
+        <header class="sticky top-0 z-40 bg-tv-bg/90 backdrop-blur-xl border-b border-slate-800/80 px-4 lg:px-6 py-3">
+            <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+                
+                <!-- Logotipo BrasilTV+ -->
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                        <i class="fa-solid fa-tv text-slate-950 text-lg"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h1 class="text-lg font-extrabold tracking-tight text-white">Brasil<span class="text-tv-accent">TV+</span></h1>
+                            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-emerald-500/30">ISDB-Tb HD</span>
+                        </div>
+                        <p class="text-xs text-slate-400 hidden sm:block">Sinal Aberto Digital &bull; Programação Nacional</p>
+                    </div>
+                </div>
+
+                <!-- Barra de Busca -->
+                <div class="order-3 md:order-2 w-full md:w-80 lg:w-96 relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input 
+                        type="text" 
+                        id="searchInput"
+                        placeholder="Buscar canal, número (ex: 4.1) ou programa..." 
+                        class="w-full bg-tv-surface border border-slate-700/80 focus:border-tv-accent focus:ring-1 focus:ring-tv-accent rounded-xl pl-10 pr-9 py-2 text-sm text-white placeholder-slate-400 outline-none transition"
+                    >
+                    <button id="clearSearchBtn" class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs p-1">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- Ações Rápidas & Relógio Digital -->
+                <div class="order-2 md:order-3 flex items-center gap-2 sm:gap-3">
+                    <!-- Botão Importar Lista M3U8 Direto da Internet -->
+                    <button 
+                        onclick="openCustomStreamModal('single')" 
+                        class="flex items-center gap-2 bg-tv-accent hover:bg-tv-accentHover text-slate-950 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition cursor-pointer"
+                        title="Importar lista .m3u / .m3u8 direto de um link da internet"
+                    >
+                        <i class="fa-solid fa-cloud-arrow-down"></i>
+                        <span>Importar M3U8</span>
+                    </button>
+
+                    <!-- Botão Gerenciador Completo M3U -->
+                    <button 
+                        onclick="openCustomStreamModal('file')" 
+                        class="flex items-center gap-2 bg-tv-surface hover:bg-tv-hover border border-slate-700/80 text-slate-200 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer"
+                        title="Gerenciar listas locais e colar #EXTM3U"
+                    >
+                        <i class="fa-solid fa-list-check text-tv-accent"></i>
+                        <span class="hidden md:inline">Listas</span>
+                    </button>
+
+                    <!-- Botão Atalhos / Controle Remoto -->
+                    <button 
+                        onclick="toggleRemoteHelpModal()" 
+                        class="flex items-center gap-2 bg-tv-surface hover:bg-tv-hover border border-slate-700/80 text-slate-200 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer"
+                        title="Atalhos de Controle Remoto"
+                    >
+                        <i class="fa-solid fa-gamepad text-blue-400"></i>
+                        <span class="hidden lg:inline">Controle</span>
+                    </button>
+
+                    <!-- Botão Instalar (Windows & Android) -->
+                    <button 
+                        id="headerInstallBtn"
+                        onclick="openInstallerModal()" 
+                        class="flex items-center gap-2 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer"
+                        title="Instalar no Windows ou Android"
+                    >
+                        <i class="fa-solid fa-download"></i>
+                        <span class="hidden sm:inline">Instalar</span>
+                    </button>
+
+                    <!-- Relógio em Tempo Real -->
+                    <div class="bg-tv-surface border border-slate-800 px-3.5 py-1.5 rounded-xl text-right">
+                        <div id="liveClock" class="font-mono text-sm font-bold text-white leading-tight">00:00</div>
+                        <div id="liveDate" class="text-[10px] text-slate-400 uppercase tracking-wider">SEG, 23 NOV</div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- BARRA DE CATEGORIAS -->
+        <nav class="bg-tv-surface/60 border-b border-slate-800/60 px-4 lg:px-6 py-2.5 overflow-x-auto">
+            <div class="max-w-[1600px] mx-auto flex items-center gap-2" id="categoryContainer">
+                <!-- Botões gerados via JS -->
+            </div>
+        </nav>
+
+        <!-- ÁREA PRINCIPAL: PLAYER + LISTA DE CANAIS -->
+        <main class="flex-1 max-w-[1600px] w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- COLUNA ESQUERDA / CENTRAL (8 colunas em desktop): PLAYER + EPG -->
+            <div class="lg:col-span-8 flex flex-col gap-6">
+                
+                <!-- CONTAINER DO PLAYER DE VÍDEO SMART TV -->
+                <section id="playerWrapper" class="relative w-full aspect-video bg-black rounded-2xl overflow-hidden border border-slate-800 shadow-2xl shadow-black/80 group select-none">
+                    
+                    <!-- Elemento de Vídeo HTML5 (HLS) -->
+                    <video id="videoPlayer" class="w-full h-full object-contain bg-black" playsinline></video>
+
+                    <!-- FALLBACK VISUAL ELEGANTE / SIMULADOR DE SINAL DIGITAL HD -->
+                    <div id="simulatedBroadcast" class="hidden absolute inset-0 flex flex-col justify-between p-6 sm:p-10 tv-scanlines animated-broadcast-bg transition-all duration-700">
+                        <!-- Marca d'água superior -->
+                        <div class="flex items-start justify-between z-10">
+                            <div class="flex items-center gap-3 bg-black/50 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/10">
+                                <span class="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping"></span>
+                                <span class="text-xs font-bold tracking-wider uppercase text-white">Sinal Digital Simulado</span>
+                                <span class="text-xs text-slate-300 font-mono" id="simSignalBitrate">1080p60 • 14.2 Mbps</span>
+                            </div>
+                            
+                            <!-- Bug / Marca d'água do canal no canto superior direito -->
+                            <div id="simChannelWatermark" class="opacity-80 transform scale-90 sm:scale-100"></div>
+                        </div>
+
+                        <!-- Centro: Informações do Programa em Exibição -->
+                        <div class="my-auto max-w-2xl z-10 bg-black/45 backdrop-blur-md p-5 sm:p-6 rounded-2xl border border-white/10 shadow-2xl">
+                            <div class="flex items-center gap-2 mb-2">
+                                <span class="px-2.5 py-0.5 rounded-md bg-tv-accent text-slate-950 text-[11px] font-extrabold uppercase tracking-wide">No Ar Agora</span>
+                                <span id="simProgramTime" class="text-xs font-mono text-slate-300">20:30 - 21:30</span>
+                            </div>
+                            <h2 id="simProgramTitle" class="text-xl sm:text-3xl font-extrabold text-white mb-2 tracking-tight">Jornal Nacional</h2>
+                            <p id="simProgramDesc" class="text-xs sm:text-sm text-slate-200 leading-relaxed line-clamp-2">
+                                As principais notícias do Brasil e do mundo com cobertura ao vivo das capitais e correspondentes internacionais.
+                            </p>
+                            
+                            <!-- Barra de progresso visual -->
+                            <div class="mt-4">
+                                <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+                                    <span>Transmissão Digital Aberta</span>
+                                    <span id="simProgressText">65% concluído</span>
+                                </div>
+                                <div class="w-full h-1.5 bg-white/20 rounded-full overflow-hidden">
+                                    <div id="simProgressBar" class="h-full bg-tv-accent rounded-full transition-all duration-500" style="width: 65%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Rodapé do Fallback: Aviso técnico discreto -->
+                        <div class="flex flex-wrap items-center justify-between gap-2 z-10 text-xs text-slate-300 bg-black/50 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/10">
+                            <div class="flex items-center gap-2">
+                                <i class="fa-solid fa-satellite-dish text-amber-400"></i>
+                                <span id="simStatusNotice">Sinal temporariamente instável ou modo demonstração ativo.</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <button onclick="enableProxyAndRetry()" class="text-blue-400 hover:underline font-semibold cursor-pointer">
+                                    Tentar via Proxy CORS
+                                </button>
+                                <button onclick="retryRealStream()" class="text-tv-accent hover:underline font-semibold cursor-pointer">
+                                    Reconectar HLS
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- OVERLAY DE CARREGAMENTO -->
+                    <div id="loadingOverlay" class="hidden absolute inset-0 z-20 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3">
+                        <div class="w-11 h-11 rounded-full border-4 border-slate-700 border-t-tv-accent animate-spin"></div>
+                        <p id="loadingText" class="text-xs sm:text-sm font-semibold text-slate-200">Sintonizando sinal digital...</p>
+                    </div>
+
+                    <!-- TELA INICIAL QUANDO NENHUMA LISTA FOI IMPORTADA -->
+                    <div id="emptyPlayerState" class="hidden absolute inset-0 z-20 bg-gradient-to-br from-slate-950 via-tv-surface to-black flex flex-col items-center justify-center p-6 text-center">
+                        <div class="w-16 h-16 rounded-2xl bg-tv-accent/15 border border-tv-accent/30 text-tv-accent flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/10">
+                            <i class="fa-solid fa-satellite-dish text-2xl"></i>
+                        </div>
+                        <h3 class="text-lg sm:text-xl font-extrabold text-white mb-1.5">Nenhum canal carregado</h3>
+                        <p class="text-xs sm:text-sm text-slate-400 max-w-md mb-5 leading-relaxed">
+                            Importe uma lista <code class="text-tv-accent">.m3u</code> / <code class="text-tv-accent">.m3u8</code> da internet, selecione um arquivo do seu dispositivo ou cole os links para começar a assistir.
+                        </p>
+                        <div class="flex flex-wrap items-center justify-center gap-2.5">
+                            <button onclick="openCustomStreamModal('single')" class="px-4 py-2.5 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition cursor-pointer flex items-center gap-2">
+                                <i class="fa-solid fa-cloud-arrow-down"></i>
+                                <span>Importar Lista M3U8</span>
+                            </button>
+                            <button onclick="openCustomStreamModal('file')" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer flex items-center gap-2">
+                                <i class="fa-solid fa-file-arrow-up text-tv-accent"></i>
+                                <span>Abrir Arquivo .M3U</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- BANNER OSD DE ZAPPING / CONTROLE REMOTO -->
+                    <div id="osdBanner" class="pointer-events-none opacity-0 -translate-y-2 transition-all duration-300 absolute top-4 left-4 right-4 z-30 flex items-start justify-between gap-4">
+                        <div class="flex items-center gap-3 bg-slate-950/90 backdrop-blur-xl border border-slate-700/80 px-4 py-3 rounded-2xl shadow-2xl max-w-md">
+                            <div id="osdLogo" class="w-12 h-12 rounded-xl bg-tv-accent text-slate-950 flex items-center justify-center font-black shrink-0">TV</div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2">
+                                    <span id="osdNumber" class="font-mono text-xs font-extrabold text-tv-accent">7.1</span>
+                                    <span id="osdName" class="text-sm font-extrabold text-white truncate">TV Brasil</span>
+                                </div>
+                                <p id="osdProgram" class="text-xs text-slate-300 truncate mt-0.5">Programação Ao Vivo</p>
+                                <div class="w-40 h-1 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+                                    <div id="osdProgress" class="h-full bg-tv-accent rounded-full" style="width: 45%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="osdKeypadDisplay" class="hidden bg-slate-950/90 backdrop-blur-xl border border-tv-accent/50 px-4 py-2.5 rounded-2xl shadow-2xl text-right">
+                            <span class="text-[10px] uppercase tracking-wider text-slate-400 block">Canal</span>
+                            <span id="osdTypedDigits" class="font-mono text-2xl font-black text-tv-accent">07</span>
+                        </div>
+                    </div>
+
+                    <!-- CONTROLES DO PLAYER (HOVER / TOQUE) -->
+                    <div class="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent pt-10 pb-3 px-4 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300">
+                        <!-- Barra de progresso do programa -->
+                        <div class="mb-2.5">
+                            <div class="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+                                <span id="ctrlProgramTitle" class="font-semibold truncate">7.1 TV Brasil • Programação Ao Vivo</span>
+                                <span id="ctrlProgramTime" class="font-mono text-slate-400 shrink-0 ml-2">00:00 - 23:59</span>
+                            </div>
+                            <div class="w-full h-1 bg-white/20 rounded-full overflow-hidden">
+                                <div id="ctrlProgressBar" class="h-full bg-tv-accent rounded-full" style="width: 50%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Botões de controle -->
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <button onclick="togglePlayPause()" class="w-10 h-10 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 flex items-center justify-center transition cursor-pointer" title="Pausar / Reproduzir">
+                                <i id="playPauseIcon" class="fa-solid fa-pause text-sm"></i>
+                            </button>
+                            <button onclick="changeChannelByStep(-1)" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer" title="Canal Anterior">
+                                <i class="fa-solid fa-chevron-down text-xs"></i>
+                            </button>
+                            <button onclick="changeChannelByStep(1)" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer" title="Próximo Canal">
+                                <i class="fa-solid fa-chevron-up text-xs"></i>
+                            </button>
+
+                            <!-- Volume -->
+                            <div class="flex items-center gap-2 bg-white/10 px-2.5 h-10 rounded-xl">
+                                <button onclick="toggleMute()" class="text-white hover:text-tv-accent transition cursor-pointer" title="Mudo">
+                                    <i id="volumeIcon" class="fa-solid fa-volume-high text-sm"></i>
+                                </button>
+                                <input type="range" id="volumeSlider" min="0" max="1" step="0.05" value="0.85" oninput="setVolume(this.value)" class="w-16 sm:w-20 accent-emerald-400 cursor-pointer">
+                            </div>
+
+                            <!-- Status AO VIVO -->
+                            <button onclick="syncToLive()" class="hidden sm:flex items-center gap-1.5 px-3 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold transition cursor-pointer" title="Sincronizar Ao Vivo">
+                                <span id="signalStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                                <span id="signalModeLabel" class="font-bold text-emerald-300">AO VIVO HLS</span>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <button id="proxyToggleBtn" onclick="toggleCorsProxy()" class="px-2.5 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-medium transition cursor-pointer flex items-center gap-1.5" title="Alternar Proxy CORS (Direto / Proxy 1 / Proxy 2)">
+                                <i class="fa-solid fa-shield-halved text-blue-400"></i>
+                                <span id="proxyBtnText">Proxy: 1</span>
+                            </button>
+                            <button id="toggleModeBtn" onclick="toggleSimulationMode()" class="px-3 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-medium transition cursor-pointer" title="Alternar Modo Simulador">
+                                <i class="fa-solid fa-display mr-1"></i> Simulador
+                            </button>
+                            <button onclick="toggleFullscreen()" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer" title="Tela Cheia">
+                                <i id="fullscreenIcon" class="fa-solid fa-expand text-sm"></i>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- INFORMAÇÕES DO CANAL ATUAL -->
+                <section id="channelInfoPanel" class="bg-tv-surface border border-slate-800/80 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div id="infoChannelLogo" class="w-14 h-14 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center font-black text-white shrink-0">TV</div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span id="infoChannelNumber" class="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-tv-accent/20 text-tv-accent border border-tv-accent/30">0.0</span>
+                                <h2 id="infoChannelName" class="text-lg font-extrabold text-white truncate">Selecione um Canal</h2>
+                            </div>
+                            <p id="infoChannelDesc" class="text-xs text-slate-400 mt-1 line-clamp-2">Importe uma lista .m3u ou .m3u8 para começar a assistir.</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button onclick="toggleFavoriteCurrent()" class="px-3.5 py-2.5 rounded-xl bg-tv-card hover:bg-tv-hover border border-slate-700/80 text-xs font-semibold text-slate-200 flex items-center gap-2 transition cursor-pointer">
+                            <i id="playerFavIcon" class="fa-regular fa-heart"></i>
+                            <span>Favorito</span>
+                        </button>
+                        <button onclick="scrollToEpg()" class="px-3.5 py-2.5 rounded-xl bg-tv-card hover:bg-tv-hover border border-slate-700/80 text-xs font-semibold text-slate-200 flex items-center gap-2 transition cursor-pointer">
+                            <i class="fa-regular fa-calendar-days text-tv-accent"></i>
+                            <span>Grade</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- GUIA DE PROGRAMAÇÃO (EPG) -->
+                <section id="epgSection" class="bg-tv-surface border border-slate-800/80 rounded-2xl p-4 sm:p-5">
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-tv text-tv-accent"></i>
+                            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Guia de Programação (EPG)</h3>
+                        </div>
+                        <span id="epgChannelLabel" class="text-xs text-slate-400">Programação Ao Vivo</span>
+                    </div>
+                    <div id="epgListContainer" class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <!-- Cards de EPG gerados via JS -->
+                    </div>
+                </section>
+            </div>
+
+            <!-- COLUNA DIREITA (4 colunas em desktop): LISTA DE CANAIS -->
+            <aside class="lg:col-span-4 bg-tv-surface border border-slate-800/80 rounded-2xl flex flex-col max-h-[calc(100vh-140px)] sticky top-20 overflow-hidden">
+                <div class="p-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+                            <span>Canais Carregados</span>
+                            <span id="channelCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-tv-accent">0</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-400">Clique para sintonizar</p>
+                    </div>
+
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="runStreamDiagnostics()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer" title="Testar sinais ativos">
+                            <i id="diagIcon" class="fa-solid fa-stethoscope text-tv-accent"></i>
+                            <span>Testar</span>
+                        </button>
+                        <button onclick="openCustomStreamModal('single')" class="px-2.5 py-1.5 rounded-lg bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold transition cursor-pointer">
+                            + M3U8
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Barra de Resumo do Diagnóstico -->
+                <div id="diagSummaryBar" class="hidden px-4 py-2 bg-slate-900/90 border-b border-slate-800 text-[11px] text-slate-300 flex items-center justify-between">
+                    <span id="diagSummaryText">Verificando sinais...</span>
+                    <button onclick="document.getElementById('diagSummaryBar').classList.add('hidden')" class="text-slate-400 hover:text-white cursor-pointer">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <!-- Lista de Canais -->
+                <div id="channelListContainer" class="flex-1 overflow-y-auto p-3 space-y-2">
+                    <!-- Canais renderizados via JS -->
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- MODAL IMPORTAR LISTA M3U / M3U8 -->
+    <div id="customStreamModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-tv-surface border border-slate-700 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-tv-accent/20 text-tv-accent flex items-center justify-center">
+                        <i class="fa-solid fa-cloud-arrow-down"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-white">Importar Lista M3U / M3U8</h3>
+                        <p class="text-xs text-slate-400">Carregue playlists IPTV da internet, arquivo local ou texto</p>
+                    </div>
+                </div>
+                <button onclick="closeCustomStreamModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Abas do Modal -->
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-3 gap-1.5 bg-tv-bg p-1 rounded-xl border border-slate-800 text-xs font-bold">
+                    <button id="tabM3uSingle" onclick="switchM3uTab('single')" class="py-2 rounded-lg bg-tv-accent text-slate-950 transition cursor-pointer">
+                        Link URL (.m3u8)
+                    </button>
+                    <button id="tabM3uFile" onclick="switchM3uTab('file')" class="py-2 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">
+                        Arquivo .M3U
+                    </button>
+                    <button id="tabM3uText" onclick="switchM3uTab('text')" class="py-2 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">
+                        Colar Texto
+                    </button>
+                </div>
+
+                <!-- ABA 1: URL DA INTERNET -->
+                <div id="panelM3uSingle" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">URL da Lista (.m3u / .m3u8) ou Stream Direto</label>
+                        <input type="url" id="customStreamUrl" placeholder="https://exemplo.com/lista.m3u8" class="w-full bg-tv-bg border border-slate-700 focus:border-tv-accent rounded-xl px-3.5 py-2.5 text-sm text-white outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Nome do Canal / Playlist (Opcional)</label>
+                        <input type="text" id="customChannelName" placeholder="Ex: Canais Abertos Brasil" class="w-full bg-tv-bg border border-slate-700 focus:border-tv-accent rounded-xl px-3.5 py-2.5 text-sm text-white outline-none">
+                    </div>
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="importUseProxyCheck" checked class="accent-emerald-400 rounded">
+                        <span>Usar Proxy CORS para evitar bloqueios ao baixar a lista</span>
+                    </label>
+                    <button id="btnImportFromUrl" onclick="handleImportFromUrl()" class="w-full py-3 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20 transition cursor-pointer">
+                        <i class="fa-solid fa-cloud-arrow-down mr-1"></i> Baixar e Importar Lista
+                    </button>
+
+                    <!-- Listas Públicas Rápidas -->
+                    <div class="pt-2 border-t border-slate-800">
+                        <p class="text-[11px] font-semibold text-slate-400 mb-2">Listas Abertas Públicas (1 Clique):</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button onclick="loadPresetM3uUrl('https://iptv-org.github.io/iptv/countries/br.m3u', 'Brasil IPTV-org')" class="px-3 py-2 rounded-xl bg-tv-bg hover:bg-tv-hover border border-slate-700/80 text-left text-xs text-slate-200 transition cursor-pointer">
+                                <span class="font-bold text-tv-accent block">🇧🇷 Brasil (IPTV-org)</span>
+                                <span class="text-[10px] text-slate-400">Canais abertos brasileiros</span>
+                            </button>
+                            <button onclick="loadPresetM3uUrl('https://iptv-org.github.io/iptv/languages/por.m3u', 'Português IPTV-org')" class="px-3 py-2 rounded-xl bg-tv-bg hover:bg-tv-hover border border-slate-700/80 text-left text-xs text-slate-200 transition cursor-pointer">
+                                <span class="font-bold text-blue-400 block">🌐 Canais em Português</span>
+                                <span class="text-[10px] text-slate-400">Playlist internacional lusófona</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ABA 2: ARQUIVO LOCAL -->
+                <div id="panelM3uFile" class="hidden space-y-3">
+                    <label class="flex flex-col items-center justify-center border-2 border-dashed border-slate-700 hover:border-tv-accent rounded-2xl p-6 cursor-pointer transition bg-tv-bg/60">
+                        <i class="fa-solid fa-file-arrow-up text-2xl text-tv-accent mb-2"></i>
+                        <span class="text-xs font-bold text-white">Clique para escolher um arquivo .m3u ou .m3u8</span>
+                        <span id="selectedFileName" class="text-[11px] text-slate-400 mt-1">Nenhum arquivo selecionado</span>
+                        <input type="file" accept=".m3u,.m3u8,text/plain" onchange="handleM3uFileSelect(event)" class="hidden">
+                    </label>
+                </div>
+
+                <!-- ABA 3: TEXTO COLADO -->
+                <div id="panelM3uText" class="hidden space-y-3">
+                    <textarea id="m3uRawTextInput" rows="5" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Abertos&quot;,Meu Canal&#10;https://servidor.com/live.m3u8" class="w-full bg-tv-bg border border-slate-700 focus:border-tv-accent rounded-xl p-3 text-xs font-mono text-white outline-none"></textarea>
+                    <button onclick="handleImportFromText()" class="w-full py-2.5 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold transition cursor-pointer">
+                        Processar e Adicionar Canais
+                    </button>
+                </div>
+
+                <!-- Rodapé do Modal -->
+                <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <span id="savedCustomCount" class="text-slate-400">0 canais personalizados salvos</span>
+                    <button onclick="clearImportedChannels()" class="text-rose-400 hover:text-rose-300 font-semibold cursor-pointer">
+                        <i class="fa-solid fa-trash-can mr-1"></i> Limpar Tudo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL INSTALADOR (WINDOWS & ANDROID) -->
+    <div id="installerModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-tv-surface border border-slate-700 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+                        <i class="fa-solid fa-download"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-white">Instalar BrasilTV+ (Windows & Android)</h3>
+                        <p class="text-xs text-slate-400">Instale como aplicativo ou gere arquivos instaladores/lançadores</p>
+                    </div>
+                </div>
+                <button onclick="closeInstallerModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <!-- Banner de Instalação Nativa PWA -->
+                <div class="bg-tv-bg border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-tv-accent block">Instalação Direta no Navegador</span>
+                        <p id="pwaInstallStatusText" class="text-xs text-slate-300 mt-0.5">Adicione o BrasilTV+ à tela inicial ou área de trabalho como App.</p>
+                    </div>
+                    <button id="nativePwaInstallBtn" onclick="triggerNativeInstall()" class="px-4 py-2 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold transition cursor-pointer flex items-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        <span>Instalar App Agora</span>
+                    </button>
+                </div>
+
+                <!-- Cards Windows e Android -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <!-- WINDOWS -->
+                    <div class="bg-tv-bg border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2 mb-1.5">
+                                <i class="fa-brands fa-windows text-blue-400 text-lg"></i>
+                                <h4 class="text-sm font-extrabold text-white">Windows (10 / 11)</h4>
+                            </div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                Baixe o instalador/lançador <code class="text-blue-300">.HTA</code> (janela dedicada de TV no Windows) ou o script <code class="text-blue-300">.BAT</code> para abrir em modo aplicativo.
+                            </p>
+                        </div>
+                        <div class="flex flex-col gap-2">
+                            <button onclick="downloadWindowsInstallerHta()" class="w-full py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-2">
+                                <i class="fa-brands fa-windows"></i>
+                                <span>Baixar Instalador (.HTA)</span>
+                            </button>
+                            <button onclick="downloadWindowsLauncherBat()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-terminal"></i>
+                                <span>Baixar Script App (.BAT)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ANDROID -->
+                    <div class="bg-tv-bg border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2 mb-1.5">
+                                <i class="fa-brands fa-android text-emerald-400 text-lg"></i>
+                                <h4 class="text-sm font-extrabold text-white">Android (Celular / TV Box)</h4>
+                            </div>
+                            <p class="text-[11px] text-slate-400 leading-relaxed">
+                                No Chrome do Android, toque em <strong>⋮ (Menu)</strong> &rarr; <strong>"Instalar aplicativo"</strong> ou <strong>"Adicionar à tela inicial"</strong>, ou baixe o manifesto Android.
+                            </p>
+                        </div>
+                        <div class="flex flex-col gap-2">
+                            <button onclick="triggerNativeInstall()" class="w-full py-2.5 px-3 rounded-xl bg-tv-accent hover:bg-tv-accentHover text-slate-950 text-xs font-extrabold transition cursor-pointer flex items-center justify-center gap-2">
+                                <i class="fa-brands fa-android"></i>
+                                <span>Instalar no Android</span>
+                            </button>
+                            <button onclick="downloadAndroidManifestJson()" class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-file-code"></i>
+                                <span>Baixar Manifesto Android (.JSON)</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- NOTIFICAÇÃO TOAST -->
+    <div id="toastNotification" class="pointer-events-none opacity-0 translate-y-4 transition-all duration-300 fixed bottom-5 right-5 z-50 bg-slate-900/95 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold">
+        <i class="fa-solid fa-circle-info text-tv-accent"></i>
+        <span id="toastMessage">Mensagem</span>
+    </div>
+
+    <!-- SCRIPT PRINCIPAL DO APLICATIVO -->
+    <script>
+        let customSaved = [];
+        let favSaved = [];
+        try {
+            customSaved = JSON.parse(localStorage.getItem('brasiltv_custom_channels') || '[]');
+            favSaved = JSON.parse(localStorage.getItem('brasiltv_favorites') || '[]');
+        } catch (e) {
+            customSaved = [];
+            favSaved = [];
+        }
+
+        const state = {
+            customChannels: customSaved,
+            channels: [...customSaved],
+            currentChannelId: customSaved.length > 0 ? customSaved[0].id : null,
+            selectedCategory: 'Todos',
+            searchQuery: '',
+            onlyFavorites: false,
+            favorites: favSaved,
+            isPlaying: true,
+            isMuted: false,
+            volume: 0.85,
+            forceSimulation: false,
+            proxyMode: 1, // 0 = Direto, 1 = corsproxy.io, 2 = codetabs
+            hlsInstance: null,
+            streamStatusMap: {}, // 'online' | 'simulated' | 'testing'
+            typedDigits: '',
+            digitTimer: null,
+            osdTimer: null
+        };
+
+        const videoEl = document.getElementById('videoPlayer');
+        let currentTuneToken = 0;
+
+        /**
+         * RESOLUÇÃO DE URL COM MODO COMPATIBILIDADE (MULTI-PROXY CORS)
+         */
+        function wrapWithProxy(rawUrl, mode) {
+            if (!rawUrl || mode === 0) return rawUrl;
+            if (rawUrl.startsWith('https://corsproxy.io/') || rawUrl.startsWith('https://api.codetabs.com/')) {
+                return rawUrl;
+            }
+            if (mode === 1) {
+                return `https://corsproxy.io/?${encodeURIComponent(rawUrl)}`;
+            }
+            if (mode === 2) {
+                return `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(rawUrl)}`;
+            }
+            return rawUrl;
+        }
+
+        function resolveStreamUrl(rawUrl, forceMode = null) {
+            const mode = forceMode !== null ? forceMode : state.proxyMode;
+            return wrapWithProxy(rawUrl, mode);
+        }
+
+        function updateProxyButtonUI() {
+            const btn = document.getElementById('proxyToggleBtn');
+            const label = document.getElementById('proxyBtnText');
+            if (!btn || !label) return;
+            if (state.proxyMode === 1) {
+                btn.className = 'px-2.5 h-10 rounded-xl bg-blue-500/25 border border-blue-500/50 text-blue-300 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5';
+                label.textContent = 'Proxy: 1';
+            } else if (state.proxyMode === 2) {
+                btn.className = 'px-2.5 h-10 rounded-xl bg-purple-500/25 border border-purple-500/50 text-purple-300 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5';
+                label.textContent = 'Proxy: 2';
+            } else {
+                btn.className = 'px-2.5 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 text-xs font-medium transition cursor-pointer flex items-center gap-1.5';
+                label.textContent = 'Direto';
+            }
+        }
+
+        function toggleCorsProxy() {
+            state.proxyMode = (state.proxyMode + 1) % 3;
+            updateProxyButtonUI();
+            const labels = [
+                'Conexão Direta (sem proxy)',
+                'Proxy CORS 1 (corsproxy.io) ativado',
+                'Proxy CORS 2 (codetabs) ativado'
+            ];
+            showToast(labels[state.proxyMode]);
+            if (state.currentChannelId) {
+                tuneChannel(state.currentChannelId, false);
+            }
+        }
+
+        function enableProxyAndRetry() {
+            state.proxyMode = state.proxyMode === 1 ? 2 : 1;
+            state.forceSimulation = false;
+            updateProxyButtonUI();
+            showToast(`Tentando reconectar via Proxy ${state.proxyMode}...`);
+            if (state.currentChannelId) {
+                tuneChannel(state.currentChannelId, false);
+            }
+        }
+
+        function retryRealStream() {
+            state.forceSimulation = false;
+            if (state.currentChannelId) {
+                tuneChannel(state.currentChannelId, false);
+            }
+        }
+
+        function toggleSimulationMode() {
+            state.forceSimulation = !state.forceSimulation;
+            if (state.currentChannelId) {
+                tuneChannel(state.currentChannelId, false);
+            }
+        }
+
+        function safePlayVideo() {
+            if (!videoEl) return;
+            const playPromise = videoEl.play();
+            if (playPromise !== undefined) {
+                playPromise
+                    .then(() => updatePlayPauseUI(true))
+                    .catch((err) => {
+                        if (err && err.name === 'AbortError') return;
+                        videoEl.muted = true;
+                        state.isMuted = true;
+                        updateVolumeUI();
+                        videoEl.play().then(() => updatePlayPauseUI(true)).catch(() => {});
+                    });
+            }
+        }
+
+        function showEmptyPlayerState() {
+            const emptyEl = document.getElementById('emptyPlayerState');
+            const simEl = document.getElementById('simulatedBroadcast');
+            const loadingEl = document.getElementById('loadingOverlay');
+            if (emptyEl) emptyEl.classList.remove('hidden');
+            if (simEl) simEl.classList.add('hidden');
+            if (loadingEl) loadingEl.classList.add('hidden');
+            if (videoEl) {
+                videoEl.pause();
+                videoEl.classList.add('hidden');
+            }
+        }
+
+        function updateSignalBadge(isLiveHls) {
+            const dot = document.getElementById('signalStatusDot');
+            const label = document.getElementById('signalModeLabel');
+            if (!dot || !label) return;
+            if (isLiveHls) {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                label.className = 'font-bold text-emerald-300';
+                label.textContent = 'AO VIVO HLS';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                label.className = 'font-bold text-amber-300';
+                label.textContent = 'SIMULADO';
+            }
+        }
+
+        function getChannelProgramInfo(channel) {
+            const now = new Date();
+            const mins = now.getMinutes();
+            const progress = Math.min(98, Math.max(5, Math.round((mins / 60) * 100)));
+            const hour = String(now.getHours()).padStart(2, '0');
+            const nextHour = String((now.getHours() + 1) % 24).padStart(2, '0');
+            const afterHour = String((now.getHours() + 2) % 24).padStart(2, '0');
+
+            return {
+                progress,
+                current: {
+                    title: `${channel.name} Ao Vivo`,
+                    start: `${hour}:00`,
+                    end: `${nextHour}:00`,
+                    desc: channel.desc || 'Transmissão digital ao vivo.'
+                },
+                next: {
+                    title: `Programação ${channel.name}`,
+                    start: `${nextHour}:00`,
+                    end: `${afterHour}:00`
+                },
+                later: {
+                    title: `Especial ${channel.category || 'TV Aberta'}`,
+                    start: `${afterHour}:00`,
+                    end: `${String((now.getHours() + 3) % 24).padStart(2, '0')}:00`
+                }
+            };
+        }
+
+        function updateEpgPanel(channel, progInfo) {
+            const label = document.getElementById('epgChannelLabel');
+            const container = document.getElementById('epgListContainer');
+            if (!container) return;
+            if (label) label.textContent = `${channel.number} • ${channel.name}`;
+
+            container.innerHTML = `
+                <div class="p-3.5 rounded-xl bg-tv-card border border-tv-accent/40">
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                        <span class="px-2 py-0.5 rounded bg-tv-accent text-slate-950 font-extrabold uppercase">Agora</span>
+                        <span class="font-mono text-slate-400">${progInfo.current.start} - ${progInfo.current.end}</span>
+                    </div>
+                    <h4 class="text-sm font-bold text-white truncate">${progInfo.current.title}</h4>
+                    <div class="w-full h-1 bg-slate-800 rounded-full mt-2 overflow-hidden">
+                        <div class="h-full bg-tv-accent" style="width: ${progInfo.progress}%"></div>
+                    </div>
+                </div>
+                <div class="p-3.5 rounded-xl bg-tv-bg border border-slate-800">
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                        <span class="text-blue-400 font-bold uppercase">A Seguir</span>
+                        <span class="font-mono text-slate-400">${progInfo.next.start} - ${progInfo.next.end}</span>
+                    </div>
+                    <h4 class="text-sm font-semibold text-slate-200 truncate">${progInfo.next.title}</h4>
+                </div>
+                <div class="p-3.5 rounded-xl bg-tv-bg border border-slate-800">
+                    <div class="flex items-center justify-between text-[11px] mb-1">
+                        <span class="text-slate-400 font-bold uppercase">Mais Tarde</span>
+                        <span class="font-mono text-slate-400">${progInfo.later.start} - ${progInfo.later.end}</span>
+                    </div>
+                    <h4 class="text-sm font-semibold text-slate-300 truncate">${progInfo.later.title}</h4>
+                </div>
+            `;
+        }
+
+        function activateSimulatedMode(channel, progInfo, noticeText) {
+            const simEl = document.getElementById('simulatedBroadcast');
+            if (!simEl) return;
+            videoEl.classList.add('hidden');
+            simEl.classList.remove('hidden');
+            simEl.style.backgroundImage = 'linear-gradient(135deg, #0f172a 0%, #064e3b 50%, #090b10 100%)';
+
+            document.getElementById('simProgramTitle').textContent = progInfo.current.title;
+            document.getElementById('simProgramTime').textContent = `${progInfo.current.start} - ${progInfo.current.end}`;
+            document.getElementById('simProgramDesc').textContent = progInfo.current.desc;
+            document.getElementById('simProgressBar').style.width = `${progInfo.progress}%`;
+            document.getElementById('simProgressText').textContent = `${progInfo.progress}% concluído`;
+            document.getElementById('simStatusNotice').textContent = noticeText;
+            updateSignalBadge(false);
+        }
+
+        function triggerOsdBanner(channel, progInfo) {
+            const osd = document.getElementById('osdBanner');
+            if (!osd) return;
+            document.getElementById('osdNumber').textContent = channel.number;
+            document.getElementById('osdName').textContent = channel.name;
+            document.getElementById('osdProgram').textContent = progInfo.current.title;
+            document.getElementById('osdProgress').style.width = `${progInfo.progress}%`;
+            document.getElementById('osdLogo').textContent = channel.name.slice(0, 2).toUpperCase();
+
+            osd.classList.remove('opacity-0', '-translate-y-2');
+            osd.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(state.osdTimer);
+            state.osdTimer = setTimeout(() => {
+                osd.classList.remove('opacity-100', 'translate-y-0');
+                osd.classList.add('opacity-0', '-translate-y-2');
+            }, 3500);
+        }
+
+        /**
+         * SINTONIA DE CANAL
+         */
+        function tuneChannel(channelId, showOsd = true) {
+            const channel = state.channels.find(c => c.id === channelId);
+            if (!channel) {
+                showEmptyPlayerState();
+                return;
+            }
+
+            currentTuneToken++;
+            const tuneToken = currentTuneToken;
+            state.currentChannelId = channel.id;
+
+            const emptyEl = document.getElementById('emptyPlayerState');
+            if (emptyEl) emptyEl.classList.add('hidden');
+
+            if (state.hlsInstance) {
+                state.hlsInstance.destroy();
+                state.hlsInstance = null;
+            }
+            videoEl.pause();
+            videoEl.removeAttribute('src');
+            videoEl.load();
+
+            const progInfo = getChannelProgramInfo(channel);
+
+            document.getElementById('infoChannelNumber').textContent = channel.number;
+            document.getElementById('infoChannelName').textContent = channel.name;
+            document.getElementById('infoChannelDesc').textContent = channel.desc || 'Canal digital importado.';
+            const logoBox = document.getElementById('infoChannelLogo');
+            if (channel.logoImg) {
+                logoBox.innerHTML = `<img src="${channel.logoImg}" alt="${channel.name}" class="w-full h-full object-contain p-1.5 rounded-2xl" onerror="this.parentElement.textContent='${channel.name.slice(0, 2).toUpperCase()}'">`;
+            } else {
+                logoBox.textContent = channel.name.slice(0, 2).toUpperCase();
+            }
+
+            document.getElementById('ctrlProgramTitle').textContent = `${channel.number} ${channel.name} • ${progInfo.current.title}`;
+            document.getElementById('ctrlProgramTime').textContent = `${progInfo.current.start} - ${progInfo.current.end}`;
+            document.getElementById('ctrlProgressBar').style.width = `${progInfo.progress}%`;
+
+            updateFavoriteButtonUI();
+            updateEpgPanel(channel, progInfo);
+            renderChannelList();
+
+            if (showOsd) {
+                triggerOsdBanner(channel, progInfo);
+            }
+
+            if (state.forceSimulation || !channel.streams || channel.streams.length === 0) {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                activateSimulatedMode(channel, progInfo, 'Modo Simulador Digital ativado manualmente.');
+                return;
+            }
+
+            // Mostra overlay de carregamento e tenta combinações de URL + Proxy (Direto, Proxy 1, Proxy 2)
+            const loadingOverlay = document.getElementById('loadingOverlay');
+            const loadingText = document.getElementById('loadingText');
+            loadingOverlay.classList.remove('hidden');
+            loadingText.textContent = `Sintonizando ${channel.number} ${channel.name}...`;
+
+            const attempts = [];
+            const modeOrder = state.proxyMode === 0
+                ? [0, 1, 2]
+                : state.proxyMode === 1
+                    ? [1, 0, 2]
+                    : [2, 1, 0];
+
+            channel.streams.forEach((raw) => {
+                modeOrder.forEach((m) => {
+                    attempts.push({ rawUrl: raw, proxyMode: m });
+                });
+            });
+
+            tryStreamMirrors(channel, attempts, 0, tuneToken, progInfo);
+        }
+
+        function tryStreamMirrors(channel, attempts, attemptIndex, tuneToken, progInfo) {
+            if (tuneToken !== currentTuneToken) return;
+
+            if (attemptIndex >= attempts.length) {
+                // Última tentativa: reprodução nativa direta no elemento <video> (para streams .ts/.mp4 ou redirecionamentos nativos)
+                const rawFallback = channel.streams[0];
+                if (rawFallback && !videoEl.dataset.nativeTried) {
+                    videoEl.dataset.nativeTried = '1';
+                    videoEl.src = rawFallback;
+                    videoEl.onloadeddata = () => {
+                        if (tuneToken !== currentTuneToken) return;
+                        delete videoEl.dataset.nativeTried;
+                        document.getElementById('loadingOverlay').classList.add('hidden');
+                        document.getElementById('simulatedBroadcast').classList.add('hidden');
+                        videoEl.classList.remove('hidden');
+                        state.streamStatusMap[channel.id] = 'online';
+                        updateSignalBadge(true);
+                        renderChannelList();
+                        safePlayVideo();
+                    };
+                    videoEl.onerror = () => {
+                        if (tuneToken !== currentTuneToken) return;
+                        delete videoEl.dataset.nativeTried;
+                        finishWithSimulation(channel, progInfo);
+                    };
+                    return;
+                }
+
+                finishWithSimulation(channel, progInfo);
+                return;
+            }
+
+            delete videoEl.dataset.nativeTried;
+            const { rawUrl, proxyMode } = attempts[attemptIndex];
+            const streamUrl = resolveStreamUrl(rawUrl, proxyMode);
+            const simEl = document.getElementById('simulatedBroadcast');
+
+            if (window.Hls && Hls.isSupported()) {
+                const hls = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    manifestLoadingTimeOut: 8000,
+                    manifestLoadingMaxRetry: 1,
+                    levelLoadingTimeOut: 8000,
+                    fragLoadingTimeOut: 10000,
+                    // Reescreve TODAS as requisições internas (.m3u8 de qualidade e segmentos .ts) pelo proxy ativo
+                    xhrSetup: function (xhr, url) {
+                        if (proxyMode !== 0 && !url.startsWith('https://corsproxy.io/') && !url.startsWith('https://api.codetabs.com/')) {
+                            const proxied = wrapWithProxy(url, proxyMode);
+                            xhr.open('GET', proxied, true);
+                        }
+                    }
+                });
+                state.hlsInstance = hls;
+
+                hls.loadSource(streamUrl);
+                hls.attachMedia(videoEl);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                    if (tuneToken !== currentTuneToken) return;
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    simEl.classList.add('hidden');
+                    videoEl.classList.remove('hidden');
+                    state.streamStatusMap[channel.id] = 'online';
+                    updateSignalBadge(true);
+                    renderChannelList();
+                    safePlayVideo();
+                });
+
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                    if (tuneToken !== currentTuneToken) return;
+                    if (data.fatal) {
+                        hls.destroy();
+                        if (state.hlsInstance === hls) state.hlsInstance = null;
+                        tryStreamMirrors(channel, attempts, attemptIndex + 1, tuneToken, progInfo);
+                    }
+                });
+            } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+                // Safari / iOS nativo
+                videoEl.src = streamUrl;
+                videoEl.onloadedmetadata = () => {
+                    if (tuneToken !== currentTuneToken) return;
+                    document.getElementById('loadingOverlay').classList.add('hidden');
+                    simEl.classList.add('hidden');
+                    videoEl.classList.remove('hidden');
+                    state.streamStatusMap[channel.id] = 'online';
+                    updateSignalBadge(true);
+                    renderChannelList();
+                    safePlayVideo();
+                };
+                videoEl.onerror = () => {
+                    if (tuneToken !== currentTuneToken) return;
+                    tryStreamMirrors(channel, attempts, attemptIndex + 1, tuneToken, progInfo);
+                };
+            } else {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                activateSimulatedMode(channel, progInfo, 'Navegador sem suporte a HLS.');
+            }
+        }
+
+        function finishWithSimulation(channel, progInfo) {
+            document.getElementById('loadingOverlay').classList.add('hidden');
+            state.streamStatusMap[channel.id] = 'simulated';
+            renderChannelList();
+            activateSimulatedMode(
+                channel,
+                progInfo,
+                'Servidor de vídeo bloqueou o acesso web (CORS/Geo/Offline). Tente alternar entre Proxy 1, Proxy 2 ou Direto na barra inferior.'
+            );
+        }
+
+        /**
+         * RENDERIZAÇÃO DE CATEGORIAS E LISTA DE CANAIS
+         */
+        function renderCategories() {
+            const container = document.getElementById('categoryContainer');
+            if (!container) return;
+            const dynamicCats = [...new Set(state.channels.map(c => c.category).filter(Boolean))];
+            const categories = ['Todos', 'Favoritos', ...dynamicCats];
+
+            container.innerHTML = categories.map(cat => {
+                const active = (cat === 'Favoritos' && state.onlyFavorites) || (!state.onlyFavorites && state.selectedCategory === cat);
+                return `
+                    <button onclick="selectCategory('${cat.replace(/'/g, "\\'")}')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                        active
+                            ? 'bg-tv-accent text-slate-950 shadow-md shadow-emerald-500/20'
+                            : 'bg-tv-card hover:bg-tv-hover text-slate-300 border border-slate-800'
+                    }">
+                        ${cat === 'Favoritos' ? '<i class="fa-solid fa-heart text-rose-500 mr-1"></i>' : ''}${cat}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectCategory(cat) {
+            if (cat === 'Favoritos') {
+                state.onlyFavorites = true;
+                state.selectedCategory = 'Favoritos';
+            } else {
+                state.onlyFavorites = false;
+                state.selectedCategory = cat;
+            }
+            renderCategories();
+            renderChannelList();
+        }
+
+        function renderChannelList() {
+            const container = document.getElementById('channelListContainer');
+            const countBadge = document.getElementById('channelCountBadge');
+            if (!container) return;
+
+            const filtered = state.channels.filter(ch => {
+                if (state.onlyFavorites && !state.favorites.includes(ch.id)) return false;
+                if (!state.onlyFavorites && state.selectedCategory !== 'Todos' && ch.category !== state.selectedCategory) return false;
+                if (state.searchQuery) {
+                    const q = state.searchQuery;
+                    return (
+                        ch.name.toLowerCase().includes(q) ||
+                        ch.number.toLowerCase().includes(q) ||
+                        (ch.category && ch.category.toLowerCase().includes(q))
+                    );
+                }
+                return true;
+            });
+
+            if (countBadge) countBadge.textContent = filtered.length;
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-10 px-4">
+                        <i class="fa-solid fa-tv text-2xl text-slate-600 mb-2"></i>
+                        <p class="text-xs font-semibold text-slate-400">Nenhum canal encontrado.</p>
+                        <button onclick="openCustomStreamModal('single')" class="mt-3 px-3.5 py-2 rounded-xl bg-tv-accent text-slate-950 text-xs font-extrabold cursor-pointer">
+                            Importar Lista M3U8
+                        </button>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(ch => {
+                const isSelected = ch.id === state.currentChannelId;
+                const status = state.streamStatusMap[ch.id];
+                const isFav = state.favorites.includes(ch.id);
+
+                let statusBadge = '';
+                if (status === 'online') {
+                    statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">HLS</span>';
+                } else if (status === 'simulated') {
+                    statusBadge = '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">SIM</span>';
+                }
+
+                return `
+                    <div onclick="tuneChannel('${ch.id}', true)" class="group flex items-center justify-between gap-3 p-2.5 rounded-xl border transition cursor-pointer ${
+                        isSelected
+                            ? 'bg-tv-hover border-tv-accent/60 shadow-lg shadow-emerald-500/5'
+                            : 'bg-tv-card/70 hover:bg-tv-hover border-slate-800/80'
+                    }">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center font-black text-xs text-white shrink-0 overflow-hidden">
+                                ${ch.logoImg ? `<img src="${ch.logoImg}" alt="${ch.name}" class="w-full h-full object-contain p-1" onerror="this.parentElement.textContent='${ch.name.slice(0, 2).toUpperCase()}'">` : ch.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="font-mono text-[11px] font-extrabold text-tv-accent">${ch.number}</span>
+                                    <h4 class="text-xs font-bold text-white truncate">${ch.name}</h4>
+                                </div>
+                                <p class="text-[11px] text-slate-400 truncate">${ch.category || 'TV Aberta'}</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 shrink-0">
+                            ${statusBadge}
+                            <button onclick="event.stopPropagation(); toggleFavorite('${ch.id}')" class="p-1.5 text-slate-400 hover:text-rose-400 transition cursor-pointer" title="Favoritar">
+                                <i class="${isFav ? 'fa-solid fa-heart text-rose-500' : 'fa-regular fa-heart'} text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        /**
+         * DIAGNÓSTICO AUTOMÁTICO DE SINAIS HLS
+         */
+        async function runStreamDiagnostics() {
+            const summaryBar = document.getElementById('diagSummaryBar');
+            const summaryText = document.getElementById('diagSummaryText');
+            const diagIcon = document.getElementById('diagIcon');
+
+            summaryBar.classList.remove('hidden');
+            diagIcon.className = 'fa-solid fa-spinner fa-spin';
+            summaryText.textContent = 'Verificando disponibilidade dos sinais abertos...';
+
+            let onlineCount = 0;
+            let simCount = 0;
+
+            await Promise.all(state.channels.map(async (ch) => {
+                if (!ch.streams || ch.streams.length === 0) {
+                    state.streamStatusMap[ch.id] = 'simulated';
+                    simCount++;
+                    return;
+                }
+                try {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 4500);
+                    const res = await fetch(resolveStreamUrl(ch.streams[0]), { signal: controller.signal });
+                    clearTimeout(timer);
+                    if (res.ok) {
+                        state.streamStatusMap[ch.id] = 'online';
+                        onlineCount++;
+                    } else {
+                        state.streamStatusMap[ch.id] = 'simulated';
+                        simCount++;
+                    }
+                } catch (e) {
+                    state.streamStatusMap[ch.id] = 'simulated';
+                    simCount++;
+                }
+            }));
+
+            diagIcon.className = 'fa-solid fa-stethoscope';
+            summaryText.textContent = `${onlineCount} canais HLS online • ${simCount} em modo simulado`;
+            renderChannelList();
+        }
+
+        /**
+         * GERENCIADOR & PARSER DE LISTAS .M3U / .M3U8
+         */
+        function openCustomStreamModal(tab = 'single') {
+            document.getElementById('customStreamModal').classList.remove('hidden');
+            switchM3uTab(tab);
+            updateSavedCustomCount();
+        }
+
+        function closeCustomStreamModal() {
+            document.getElementById('customStreamModal').classList.add('hidden');
+        }
+
+        function switchM3uTab(tab) {
+            const tabs = ['single', 'file', 'text'];
+            tabs.forEach(t => {
+                const btn = document.getElementById(`tabM3u${t.charAt(0).toUpperCase() + t.slice(1)}`);
+                const panel = document.getElementById(`panelM3u${t.charAt(0).toUpperCase() + t.slice(1)}`);
+                if (btn && panel) {
+                    if (t === tab) {
+                        btn.className = 'py-2 rounded-lg bg-tv-accent text-slate-950 transition cursor-pointer';
+                        panel.classList.remove('hidden');
+                    } else {
+                        btn.className = 'py-2 rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+                        panel.classList.add('hidden');
+                    }
+                }
+            });
+        }
+
+        function loadPresetM3uUrl(url, label) {
+            document.getElementById('customStreamUrl').value = url;
+            document.getElementById('customChannelName').value = label;
+            handleImportFromUrl();
+        }
+
+        function sanitizeStreamUrl(raw) {
+            if (!raw) return '';
+            return raw.trim().replace(/[\s)\].]+$/, '');
+        }
+
+        function buildCustomChannelObject(name, streamUrl, category = 'Importados M3U', logoImg = '', offsetIndex = 0) {
+            const idx = state.customChannels.length + offsetIndex + 1;
+            const shortNum = String(idx);
+            let finalName = (name || '').trim();
+            if (!finalName) {
+                try {
+                    const u = new URL(streamUrl);
+                    const seg = u.pathname.split('/').filter(Boolean).pop() || u.hostname;
+                    finalName = seg.replace(/\.m3u8?$/i, '') || `Canal ${idx}`;
+                } catch (e) {
+                    finalName = `Canal ${idx}`;
+                }
+            }
+            return {
+                id: `custom-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+                number: `${shortNum}.1`,
+                shortNum,
+                name: finalName,
+                category: category || 'Importados M3U',
+                desc: 'Canal importado via lista ou URL M3U/M3U8.',
+                logoImg: logoImg || '',
+                streams: [streamUrl]
+            };
+        }
+
+        function parseExtM3uContent(content, fallbackTitle = 'Canal M3U') {
+            const lines = content.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+            const channels = [];
+            let pendingMeta = null;
+
+            for (const line of lines) {
+                if (line.startsWith('#EXTINF:')) {
+                    const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+                    const groupMatch = line.match(/group-title="([^"]*)"/i);
+                    const commaIdx = line.lastIndexOf(',');
+                    const title = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : '';
+
+                    pendingMeta = {
+                        name: title || fallbackTitle,
+                        logoImg: logoMatch ? logoMatch[1] : '',
+                        category: (groupMatch && groupMatch[1]) ? groupMatch[1] : 'Importados M3U'
+                    };
+                } else if (!line.startsWith('#') && /^https?:\/\//i.test(line)) {
+                    const cleanUrl = sanitizeStreamUrl(line);
+                    if (cleanUrl) {
+                        const meta = pendingMeta || {
+                            name: fallbackTitle,
+                            logoImg: '',
+                            category: 'Importados M3U'
+                        };
+                        channels.push(
+                            buildCustomChannelObject(meta.name, cleanUrl, meta.category, meta.logoImg, channels.length)
+                        );
+                        pendingMeta = null;
+                    }
+                }
+            }
+            return channels;
+        }
+
+        function saveAndApplyImportedChannels(newChannels) {
+            if (!newChannels || newChannels.length === 0) {
+                showToast('Nenhum link válido encontrado na lista.');
+                return;
+            }
+            state.customChannels = [...newChannels, ...state.customChannels];
+            state.channels = [...state.customChannels];
+            try {
+                localStorage.setItem('brasiltv_custom_channels', JSON.stringify(state.customChannels));
+            } catch (e) {
+                // Ignora limite de quota do localStorage caso a lista seja gigante
+            }
+            renderCategories();
+            renderChannelList();
+            updateSavedCustomCount();
+            closeCustomStreamModal();
+            showToast(`${newChannels.length} ${newChannels.length === 1 ? 'canal importado' : 'canais importados'}!`);
+            tuneChannel(newChannels[0].id, true);
+        }
+
+        async function handleImportFromUrl() {
+            const urlInput = document.getElementById('customStreamUrl');
+            const nameInput = document.getElementById('customChannelName');
+            const useProxy = document.getElementById('importUseProxyCheck').checked;
+            const btn = document.getElementById('btnImportFromUrl');
+
+            const url = sanitizeStreamUrl(urlInput.value);
+            const customName = nameInput.value.trim();
+
+            if (!url || !/^https?:\/\//i.test(url)) {
+                showToast('Informe uma URL válida começando com http:// ou https://');
+                return;
+            }
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Sintonizando URL...';
+
+            try {
+                let text = '';
+                const fetchCandidates = [url];
+                if (useProxy) {
+                    fetchCandidates.push(`https://corsproxy.io/?${encodeURIComponent(url)}`);
+                    fetchCandidates.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`);
+                }
+
+                for (const candidate of fetchCandidates) {
+                    try {
+                        const res = await fetch(candidate);
+                        if (res.ok) {
+                            const body = await res.text();
+                            if (body && body.trim().length > 0) {
+                                text = body;
+                                break;
+                            }
+                        }
+                    } catch (e) {
+                        // Tenta próximo método/proxy
+                    }
+                }
+
+                // Se baixou uma playlist (#EXTM3U com vários #EXTINF), extrai todos os canais
+                if (text && text.includes('#EXTINF')) {
+                    const parsed = parseExtM3uContent(text, customName);
+                    document.getElementById('customStreamUrl').value = '';
+                    document.getElementById('customChannelName').value = '';
+                    saveAndApplyImportedChannels(parsed);
+                    return;
+                }
+
+                // Se é um manifesto HLS (#EXT-X-STREAM-INF / #EXT-X-TARGETDURATION) ou link .m3u8 direto/redirect (como jmp2.uk/plu-...)
+                const isDirectHlsManifest = text && (text.includes('#EXT-X-STREAM-INF') || text.includes('#EXT-X-TARGETDURATION') || text.includes('#EXTM3U'));
+                if (isDirectHlsManifest || url.toLowerCase().includes('.m3u8') || url.includes('jmp2.uk')) {
+                    const ch = buildCustomChannelObject(customName, url, 'Importados M3U', '');
+                    if (useProxy && state.proxyMode === 0) {
+                        state.proxyMode = 1;
+                        updateProxyButtonUI();
+                    }
+                    document.getElementById('customStreamUrl').value = '';
+                    document.getElementById('customChannelName').value = '';
+                    saveAndApplyImportedChannels([ch]);
+                    return;
+                }
+
+                throw new Error('Conteúdo M3U inválido');
+            } catch (e) {
+                showToast('Não foi possível abrir o link .m3u/.m3u8. Verifique se a URL está completa e online.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-cloud-arrow-down mr-1"></i> Baixar e Importar Lista';
+            }
+        }
+
+        function handleM3uFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            document.getElementById('selectedFileName').textContent = file.name;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const content = e.target.result;
+                const parsed = parseExtM3uContent(content, file.name.replace(/\.[^/.]+$/, ''));
+                saveAndApplyImportedChannels(parsed);
+            };
+            reader.readAsText(file);
+        }
+
+        function handleImportFromText() {
+            const rawText = document.getElementById('m3uRawTextInput').value.trim();
+            if (!rawText) {
+                showToast('Cole o texto #EXTM3U ou URLs antes de processar.');
+                return;
+            }
+            const parsed = parseExtM3uContent(rawText, 'Canal Personalizado');
+            document.getElementById('m3uRawTextInput').value = '';
+            saveAndApplyImportedChannels(parsed);
+        }
+
+        function updateSavedCustomCount() {
+            const count = state.customChannels.length;
+            document.getElementById('savedCustomCount').textContent = `${count} ${count === 1 ? 'canal personalizado salvo' : 'canais personalizados salvos'}`;
+        }
+
+        function clearImportedChannels() {
+            state.customChannels = [];
+            state.channels = [];
+            state.currentChannelId = null;
+            localStorage.removeItem('brasiltv_custom_channels');
+            renderCategories();
+            renderChannelList();
+            updateSavedCustomCount();
+            showEmptyPlayerState();
+            showToast('Lista de canais limpa.');
+        }
+
+        function toggleRemoteHelpModal() {
+            document.getElementById('remoteHelpModal').classList.toggle('hidden');
+        }
+
+        /**
+         * INSTALADOR WINDOWS & ANDROID (PWA + GERADOR DE ARQUIVOS)
+         */
+        let deferredInstallPrompt = null;
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            const statusText = document.getElementById('pwaInstallStatusText');
+            if (statusText) {
+                statusText.textContent = 'Pronto para instalar como aplicativo nativo neste dispositivo!';
+            }
+        });
+
+        function openInstallerModal() {
+            document.getElementById('installerModal').classList.remove('hidden');
+        }
+
+        function closeInstallerModal() {
+            document.getElementById('installerModal').classList.add('hidden');
+        }
+
+        async function triggerNativeInstall() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const choiceResult = await deferredInstallPrompt.userChoice;
+                if (choiceResult && choiceResult.outcome === 'accepted') {
+                    showToast('BrasilTV+ instalado com sucesso!');
+                }
+                deferredInstallPrompt = null;
+                return;
+            }
+            showToast('No Chrome/Edge: use o ícone de Instalar na barra de endereço ou "Adicionar à tela inicial".');
+        }
+
+        function triggerFileDownload(filename, content, mimeType = 'text/plain;charset=utf-8') {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function downloadWindowsInstallerHta() {
+            const appUrl = window.location.href;
+            const htaContent = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>BrasilTV+ - Windows App</title>
+<HTA:APPLICATION
+    ID="BrasilTVApp"
+    APPLICATIONNAME="BrasilTV+"
+    BORDER="thin"
+    BORDERSTYLE="normal"
+    CAPTION="yes"
+    SHOWINTASKBAR="yes"
+    SINGLEINSTANCE="yes"
+    WINDOWSTATE="maximize"
+/>
+<style>
+    html, body, iframe { margin: 0; padding: 0; width: 100%; height: 100%; border: 0; background: #090b10; overflow: hidden; }
+</style>
+</head>
+<body>
+    <iframe src="${appUrl}"></iframe>
+</body>
+</html>`;
+            triggerFileDownload('BrasilTV-Plus-Windows.hta', htaContent, 'application/hta;charset=utf-8');
+            showToast('Instalador Windows (.HTA) baixado!');
+        }
+
+        function downloadWindowsLauncherBat() {
+            const appUrl = window.location.href;
+            const batContent = `@echo off
+title BrasilTV+ Instalador / Lancador Windows
+echo Iniciando BrasilTV+ em modo aplicativo...
+start "" msedge --app="${appUrl}" 2>nul || start "" chrome --app="${appUrl}" 2>nul || start "" "${appUrl}"
+exit
+`;
+            triggerFileDownload('Instalar-Abrir-BrasilTV-Windows.bat', batContent, 'application/bat;charset=utf-8');
+            showToast('Script Windows (.BAT) baixado!');
+        }
+
+        function downloadAndroidManifestJson() {
+            const manifestObj = {
+                name: 'BrasilTV+ | TV Aberta Digital Interativa',
+                short_name: 'BrasilTV+',
+                start_url: window.location.href,
+                display: 'standalone',
+                orientation: 'any',
+                background_color: '#090b10',
+                theme_color: '#00d26a',
+                lang: 'pt-BR',
+                categories: ['entertainment', 'tv', 'news']
+            };
+            triggerFileDownload('brasiltv-android-manifest.json', JSON.stringify(manifestObj, null, 2), 'application/manifest+json;charset=utf-8');
+            showToast('Manifesto Android (.JSON) baixado!');
+        }
+
+        /**
+         * RELÓGIO EM TEMPO REAL & ATUALIZAÇÃO PERIÓDICA DO EPG
+         */
+        function updateClockAndEpg() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const clockEl = document.getElementById('liveClock');
+            if (clockEl) clockEl.textContent = `${hours}:${minutes}`;
+
+            const days = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
+            const months = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+            const dateEl = document.getElementById('liveDate');
+            if (dateEl) dateEl.textContent = `${days[now.getDay()]}, ${String(now.getDate()).padStart(2, '0')} ${months[now.getMonth()]}`;
+
+            const channel = state.channels.find(c => c.id === state.currentChannelId);
+            if (channel) {
+                const progInfo = getChannelProgramInfo(channel);
+                const ctrlTitle = document.getElementById('ctrlProgramTitle');
+                const ctrlTime = document.getElementById('ctrlProgramTime');
+                const ctrlBar = document.getElementById('ctrlProgressBar');
+                if (ctrlTitle) ctrlTitle.textContent = `${channel.number} ${channel.name} • ${progInfo.current.title}`;
+                if (ctrlTime) ctrlTime.textContent = `${progInfo.current.start} - ${progInfo.current.end}`;
+                if (ctrlBar) ctrlBar.style.width = `${progInfo.progress}%`;
+                updateEpgPanel(channel, progInfo);
+            }
+            renderChannelList();
+        }
+
+        /**
+         * CONTROLES DE REPRODUÇÃO, VOLUME, ZAPPING, FAVORITOS E TELA CHEIA
+         */
+        function togglePlayPause() {
+            if (!videoEl.classList.contains('hidden')) {
+                if (videoEl.paused) {
+                    safePlayVideo();
+                } else {
+                    videoEl.pause();
+                }
+            } else {
+                state.isPlaying = !state.isPlaying;
+                updatePlayPauseUI(state.isPlaying);
+                showToast(state.isPlaying ? 'Transmissão retomada' : 'Transmissão pausada');
+            }
+        }
+
+        function updatePlayPauseUI(playing) {
+            state.isPlaying = playing;
+            const icon = document.getElementById('playPauseIcon');
+            if (icon) {
+                icon.className = playing ? 'fa-solid fa-pause text-sm' : 'fa-solid fa-play text-sm';
+            }
+        }
+
+        function changeChannelByStep(step) {
+            if (!state.channels.length) return;
+            const idx = state.channels.findIndex(c => c.id === state.currentChannelId);
+            const nextIdx = (idx + step + state.channels.length) % state.channels.length;
+            tuneChannel(state.channels[nextIdx].id, true);
+        }
+
+        function toggleMute() {
+            state.isMuted = !state.isMuted;
+            videoEl.muted = state.isMuted;
+            updateVolumeUI();
+        }
+
+        function setVolume(val) {
+            state.volume = parseFloat(val);
+            videoEl.volume = state.volume;
+            state.isMuted = state.volume === 0;
+            videoEl.muted = state.isMuted;
+            updateVolumeUI();
+        }
+
+        function updateVolumeUI() {
+            const icon = document.getElementById('volumeIcon');
+            const slider = document.getElementById('volumeSlider');
+            if (slider) slider.value = state.isMuted ? 0 : state.volume;
+            if (!icon) return;
+            if (state.isMuted || state.volume === 0) {
+                icon.className = 'fa-solid fa-volume-xmark text-sm text-rose-400';
+            } else if (state.volume < 0.5) {
+                icon.className = 'fa-solid fa-volume-low text-sm';
+            } else {
+                icon.className = 'fa-solid fa-volume-high text-sm';
+            }
+        }
+
+        function syncToLive() {
+            if (state.hlsInstance && state.hlsInstance.liveSyncPosition) {
+                videoEl.currentTime = state.hlsInstance.liveSyncPosition;
+                safePlayVideo();
+                showToast('Sincronizado com o sinal Ao Vivo');
+            } else {
+                tuneChannel(state.currentChannelId, false);
+                showToast('Sinal sintonizado Ao Vivo');
+            }
+        }
+
+        function toggleFavorite(channelId) {
+            const idx = state.favorites.indexOf(channelId);
+            if (idx === -1) {
+                state.favorites.push(channelId);
+                showToast('Canal adicionado aos favoritos');
+            } else {
+                state.favorites.splice(idx, 1);
+                showToast('Canal removido dos favoritos');
+            }
+            localStorage.setItem('brasiltv_favorites', JSON.stringify(state.favorites));
+            updateFavoriteButtonUI();
+            renderChannelList();
+        }
+
+        function toggleFavoriteCurrent() {
+            toggleFavorite(state.currentChannelId);
+        }
+
+        function updateFavoriteButtonUI() {
+            const icon = document.getElementById('playerFavIcon');
+            if (!icon) return;
+            const isFav = state.favorites.includes(state.currentChannelId);
+            icon.className = isFav ? 'fa-solid fa-heart text-rose-500' : 'fa-regular fa-heart';
+        }
+
+        function scrollToEpg() {
+            const epgEl = document.getElementById('epgSection');
+            if (epgEl) epgEl.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function toggleFullscreen() {
+            const wrapper = document.getElementById('playerWrapper');
+            const icon = document.getElementById('fullscreenIcon');
+            if (!document.fullscreenElement) {
+                if (wrapper && wrapper.requestFullscreen) {
+                    wrapper.requestFullscreen().catch(() => {});
+                }
+                if (icon) icon.className = 'fa-solid fa-compress text-sm';
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                }
+                if (icon) icon.className = 'fa-solid fa-expand text-sm';
+            }
+        }
+
+        function handleRemoteControlKeys(e) {
+            const tag = e.target.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                changeChannelByStep(1);
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                changeChannelByStep(-1);
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                togglePlayPause();
+            } else if (e.key.toLowerCase() === 'm') {
+                toggleMute();
+            } else if (e.key.toLowerCase() === 'f') {
+                toggleFullscreen();
+            } else if (/^[0-9]$/.test(e.key)) {
+                handleNumericKeypad(e.key);
+            }
+        }
+
+        function handleNumericKeypad(digit) {
+            state.typedDigits += digit;
+            const osd = document.getElementById('osdBanner');
+            const keypadBox = document.getElementById('osdKeypadDisplay');
+            const digitsEl = document.getElementById('osdTypedDigits');
+
+            if (osd && keypadBox && digitsEl) {
+                digitsEl.textContent = state.typedDigits.padStart(2, '0');
+                keypadBox.classList.remove('hidden');
+                osd.classList.remove('opacity-0', '-translate-y-2');
+                osd.classList.add('opacity-100', 'translate-y-0');
+            }
+
+            clearTimeout(state.digitTimer);
+            state.digitTimer = setTimeout(() => {
+                const targetNum = String(parseInt(state.typedDigits, 10));
+                const match = state.channels.find(
+                    c => c.shortNum === targetNum || c.number.startsWith(`${targetNum}.`)
+                );
+                state.typedDigits = '';
+                if (keypadBox) keypadBox.classList.add('hidden');
+
+                if (match) {
+                    tuneChannel(match.id, true);
+                } else {
+                    showToast(`Canal ${targetNum} não encontrado na grade`);
+                }
+            }, 1300);
+        }
+
+        /**
+         * TOAST DE NOTIFICAÇÕES DISCRETAS
+         */
+        let toastTimeout;
+        function showToast(msg) {
+            const toast = document.getElementById('toastNotification');
+            document.getElementById('toastMessage').textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', 'translate-y-4');
+            }, 3000);
+        }
+
+        /**
+         * INICIALIZAÇÃO DO APLICATIVO
+         */
+        window.addEventListener('DOMContentLoaded', () => {
+            const searchInput = document.getElementById('searchInput');
+            const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+            if (searchInput) {
+                searchInput.addEventListener('input', (e) => {
+                    state.searchQuery = e.target.value.trim().toLowerCase();
+                    if (clearSearchBtn) {
+                        clearSearchBtn.classList.toggle('hidden', state.searchQuery.length === 0);
+                    }
+                    renderChannelList();
+                });
+            }
+
+            if (clearSearchBtn) {
+                clearSearchBtn.addEventListener('click', () => {
+                    searchInput.value = '';
+                    state.searchQuery = '';
+                    clearSearchBtn.classList.add('hidden');
+                    renderChannelList();
+                });
+            }
+
+            document.addEventListener('keydown', handleRemoteControlKeys);
+
+            videoEl.volume = state.volume;
+            updateVolumeUI();
+            updateProxyButtonUI();
+            renderCategories();
+            renderChannelList();
+            updateClockAndEpg();
+            setInterval(updateClockAndEpg, 30000);
+
+            if (state.currentChannelId) {
+                tuneChannel(state.currentChannelId, true);
+            } else {
+                showEmptyPlayerState();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "BrasilTV+",
+  "description": "TV Aberta Digital Interativa com reprodução HLS, listas M3U/M3U8, guia EPG e controle remoto.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
